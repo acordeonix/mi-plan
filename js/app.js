@@ -1,20 +1,22 @@
 import { calcularTodo, mIdx, mKey, CATEGORIAS, REGLAS_BASE, categorizar, catById, cierreMes, historialCierres } from './engine.js';
 import { crearStore, KEYS, mensajeAuth } from './store.js';
 import { money, money2, pct, int, mes, mesLargo, dia, esc, hoyISO, uid, getPath, setPath } from './format.js';
+import { normalizarSalud, calcularSalud, vistaSalud, vistaMetasSalud, viernesDe, semanaAnt, semanaSig } from './salud.js';
 import { SECCIONES_DATOS, CAMPOS_METAS, CAMPOS_SUENOS, CAMPOS_RETIRO, CONSEJOS_BASE, datosEjemplo } from './schema.js';
 
 const store = crearStore();
 const HOY = new URLSearchParams(location.search).get('hoy') || hoyISO();
-let state = null, R = null, charts = [], semSel = null, saveTimer = null, filtroPend = 'todos';
+let state = null, R = null, charts = [], semSel = null, saveTimer = null, filtroPend = 'todos', semSal = null;
 
 const VIEWS = [
   { id: 'inicio', t: 'Inicio', g: 'sem' }, { id: 'semana', t: 'Semana', g: 'sem' }, { id: 'tarjetas', t: 'Tarjetas y cargos', g: 'sem' }, { id: 'suscripciones', t: 'Suscripciones', g: 'sem' },
   { id: 'cierre', t: 'Cierre del mes', g: 'mes' }, { id: 'simulador', t: 'Simulador y balance', g: 'mes' }, { id: 'plan', t: 'Plan y línea de tiempo', g: 'mes' }, { id: 'seguimiento', t: 'Plan vs real', g: 'mes' },
   { id: 'presupuesto', t: 'Presupuesto', g: 'mes' }, { id: 'pendientes', t: 'Pendientes', g: 'mes' },
   { id: 'metas', t: 'Casa y auto', g: 'fut' }, { id: 'suenos', t: 'Sueños', g: 'fut' }, { id: 'retiro', t: 'Retiro', g: 'fut' }, { id: 'escenarios', t: 'Escenarios', g: 'fut' },
+  { id: 'salud', t: 'Salud y rutina', g: 'sal' }, { id: 'metasSalud', t: 'Metas de salud 2027', g: 'sal' },
   { id: 'datos', t: 'Datos y respaldo', g: 'cfg' },
 ];
-const GRUPOS = { sem: 'Cada semana', mes: 'Cada mes', fut: 'Tu futuro', cfg: 'Configuración' };
+const GRUPOS = { sem: 'Cada semana', mes: 'Cada mes', fut: 'Tu futuro', sal: 'Salud y bienestar', cfg: 'Configuración' };
 const PAL = {
   dark: { navy: '#7FB2F0', blue: '#4A86C5', green: '#5CC86A', red: '#FF7A6E', orange: '#F5A04A', light: '#9FB7D9', gray: '#8A93A0', purple: '#C08AE8' },
   matriz: { navy: '#00FF66', blue: '#33D6FF', green: '#7DFF9E', red: '#FF5A4E', orange: '#F2D14A', light: '#B8FF5C', gray: '#1FA24C', purple: '#FF9DF0' },
@@ -84,6 +86,7 @@ V.inicio = () => {
     ['Ahorro real (último)', money(ahorroReal), ahorroReal >= P.X.metaFondo ? ['Colchón completo', 'ok'] : [`${pct(ahorroReal / P.X.metaFondo)} de la meta`, 'warn']],
     [`Balance de ${mes(B.mes)}`, money(B.balance), B.balance >= B.ideal ? ['Vas bien', 'ok'] : (B.balance >= B.minimo ? ['Justo', 'warn'] : ['No alcanza', 'bad'])],
     ['Regreso a Acordeonix', mes(state.datos.acordeonix.mesRegreso), sa.listo ? ['LISTO', 'ok'] : ['AÚN NO', 'bad']],
+    (() => { const HS = calcularSalud(state.salud, HOY); return ['Peso (salud)', HS.peso ? `${HS.peso.toFixed(1)} kg` : '—', HS.peso ? (HS.pesoMetaFinal && HS.peso > HS.pesoMetaFinal + 0.2 ? [`meta ${HS.pesoMetaFinal} kg`, HS.ritmoReal !== null && HS.ritmoReal > 0 ? 'ok' : 'warn'] : ['En meta', 'ok']) : ['Registra tu peso', 'neutral']]; })(),
     ['Casa meta lista en', mes(R.MT.casaLista), [state.datos.metas.usarCredito === 2 ? 'Crédito completo' : 'Crédito prudente', 'neutral']],
   ];
   const html = `
@@ -97,7 +100,7 @@ V.inicio = () => {
   </div>
   <div class="grid2">
     ${card('Semáforos', `<div class="sems">${sems.map(([l, v, [t, tone]]) => `<div class="sem"><span>${l}</span><b>${v}</b>${badge(t, tone)}</div>`).join('')}</div>`)}
-    ${card('Rutina del viernes (10 min)', `<ol class="rutina"><li><a href="#semana">Semana</a>: ingreso, gastos y saldo de cada tarjeta.</li><li><a href="#tarjetas">Tarjetas</a>: anota cargos nuevos si hubo.</li><li>Revisa aquí los semáforos.</li><li>Fin de mes: <a href="#simulador">balance mensual</a>.</li></ol>
+    ${card('Rutina del viernes (10 min)', `<ol class="rutina"><li><a href="#semana">Semana</a>: ingreso, gastos y saldo de cada tarjeta.</li><li><a href="#tarjetas">Tarjetas</a>: anota cargos nuevos si hubo.</li><li><a href="#salud">Salud</a>: peso, pasos y tu rutina de la semana.</li><li>Revisa aquí los semáforos.</li><li>Fin de mes: <a href="#simulador">balance mensual</a>.</li></ol>
       <p class="muted">Esta semana te toca apartar <b>${money(R.SEM.find((s) => s.fecha <= HOY && s.fecha > addD(HOY, -7))?.ahorroSug ?? R.pres.f1.colchon)}</b> de ahorro y mandar <b>${money(R.SEM.find((s) => s.fecha <= HOY && s.fecha > addD(HOY, -7))?.tarjetasSug ?? 0)}</b> a tarjetas.</p>`)}
   </div>
   <div class="grid2">
@@ -118,6 +121,10 @@ V.inicio = () => {
     mkChart('c-pie', { type: 'doughnut', data: { labels: parts.map((p) => p[0]), datasets: [{ data: parts.map((p) => p[1] * k), borderColor: tema() === 'matriz' ? '#000' : tema() === 'dark' ? '#161b22' : '#fff', backgroundColor: tema() === 'matriz' ? ['#00FF66', '#33D6FF', '#F2D14A', '#B8FF5C', '#FF9DF0', '#7DFF9E', '#00A845', '#2BB8A0', '#FF5A4E', '#1FA24C', '#C8FFD8'] : tema() === 'dark' ? ['#4A86C5', '#7FB2F0', '#9FB7D9', '#5DB8B6', '#F5A04A', '#5CC86A', '#D4C35A', '#C08AE8', '#C77B7B', '#8A93A0', '#FF7A6E'] : ['#1F3A5F', '#3C6E9F', '#8FAADC', '#5DA5A4', '#E67E22', '#2E7D32', '#B5A642', '#7B3FA0', '#A05252', '#8A8F98', '#C0392B'] }] }, options: { plugins: { legend: { position: 'right' }, tooltip: { callbacks: { label: (c) => `${c.label}: ${money(c.parsed)}` } } } } });
   } };
 };
+// ---------- Salud y rutina ----------
+const ctxSalud = () => ({ S: state.salud, H: calcularSalud(state.salud, HOY), kpi, card, badge, canvas, mkChart, ds, C, tablaHTML: tabla, trHTML: tr });
+V.salud = () => { if (!semSal) semSal = viernesDe(HOY); return vistaSalud(ctxSalud(), semSal); };
+V.metasSalud = () => vistaMetasSalud(ctxSalud());
 const addD = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 V.semana = () => {
@@ -531,12 +538,15 @@ async function guardar(fn) {
   catch (e) { console.error(e); setStatus('Error al guardar', 'err'); toast('No se pudo guardar: ' + (e.message || e)); return false; }
 }
 function guardarDatos() { clearTimeout(saveTimer); saveTimer = setTimeout(() => guardar(() => store.saveDatos(state.datos)), 500); }
-const guardarListas = () => guardar(() => store.saveListas({ pendientes: state.pendientes, consejos: state.consejos, listaEspera: state.listaEspera, ui: state.ui, reglas: state.reglas, cierres: state.cierres }));
+const guardarListas = () => guardar(() => store.saveListas({ pendientes: state.pendientes, consejos: state.consejos, listaEspera: state.listaEspera, ui: state.ui, reglas: state.reglas, cierres: state.cierres, salud: state.salud }));
+let saludTimer = null;
+function guardarSalud() { clearTimeout(saludTimer); saludTimer = setTimeout(() => guardar(() => store.saveListas({ salud: state.salud })), 400); }
 
 function normalizar(s) {
   s.semanas = s.semanas || []; s.cargos = (s.cargos || []).map((c) => ({ id: c.id || uid(), ...c })); s.suscripciones = (s.suscripciones || []).map((c) => ({ id: c.id || uid(), ...c }));
   s.movimientos = (s.movimientos || []).map((m) => ({ id: m.id || idMov(m), ...m })); s.reglas = (s.reglas && s.reglas.length) ? s.reglas : REGLAS_BASE; s.cierres = s.cierres || {};
   s.pendientes = s.pendientes || []; s.consejos = (s.consejos && s.consejos.length) ? s.consejos : CONSEJOS_BASE; s.listaEspera = s.listaEspera || []; s.ui = s.ui || {};
+  s.salud = normalizarSalud(s.salud);
   s.datos.simulador = s.datos.simulador || { monto: 1500, forma: "De mi 'otros'" };
   return s;
 }
@@ -567,6 +577,14 @@ function onChange(e) {
     it[t.dataset.field] = t.type === 'number' ? (t.value === '' ? null : Number(t.value)) : (t.value || null);
     guardarListas(); render(); return;
   }
+  if (t.dataset.salReg || t.dataset.salPerfil || t.dataset.salMeta || t.dataset.salTxt) {
+    const S = state.salud, txt = t.type === 'text', val = txt ? (t.value.trim() || null) : (t.value === '' ? null : (t.tagName === 'SELECT' && isNaN(Number(t.value)) ? t.value : Number(t.value)));
+    if (t.dataset.salReg) { const f = semSal || viernesDe(HOY); const r = { ...(S.registros[f] || {}) }; if (val === null) delete r[t.dataset.salReg]; else r[t.dataset.salReg] = val; if (Object.keys(r).length) S.registros[f] = r; else delete S.registros[f]; }
+    else if (t.dataset.salPerfil) S.perfil[t.dataset.salPerfil] = val;
+    else if (t.dataset.salMeta) S.metas[t.dataset.salMeta] = val;
+    else S.textos[t.dataset.salTxt] = val;
+    guardarSalud(); if (!txt) render(); return;
+  }
   if (t.dataset.esc) { state.ui.escenarioBalance = state.ui.escenarioBalance || {}; state.ui.escenarioBalance[t.dataset.esc] = t.value === '' ? null : Number(t.value); guardarListas(); render(); return; }
   if (t.dataset.ui) { state.ui[t.dataset.ui] = t.value || null; guardarListas(); render(); return; }
   if (t.dataset.action === 'semSel') { semSel = t.value; render(); return; }
@@ -595,6 +613,10 @@ async function onClick(e) {
   const b = e.target.closest('[data-action]'); if (!b || b.tagName === 'SELECT') return;
   const a = b.dataset.action, S = (R && R.SEM) || [];
   if (a === 'semPrev' || a === 'semNext') { const i = S.findIndex((s) => s.fecha === semSel); semSel = S[Math.max(0, Math.min(S.length - 1, i + (a === 'semPrev' ? -1 : 1)))].fecha; render(); }
+  if (a === 'salPrev') { semSal = semanaAnt(semSal || viernesDe(HOY)); render(); return; }
+  if (a === 'salNext') { semSal = semanaSig(semSal || viernesDe(HOY)); render(); return; }
+  if (a === 'salHoy') { semSal = viernesDe(HOY); render(); return; }
+  if (a === 'goSal') { e.preventDefault(); semSal = b.dataset.fecha; render(); window.scrollTo(0, 0); return; }
   if (a === 'goSem') { e.preventDefault(); semSel = b.dataset.fecha; render(); window.scrollTo(0, 0); }
   if (a === 'addCargo') {
     const c = { id: uid(), fecha: $('#nc-fecha').value, tarjeta: $('#nc-tarjeta').value, concepto: $('#nc-concepto').value, tipo: $('#nc-tipo').value, monto: Number($('#nc-monto').value) || 0 };
@@ -636,7 +658,7 @@ async function importar(file) {
     const s = JSON.parse(await file.text());
     if (!s.datos) throw new Error('El archivo no tiene datos del plan');
     if (!confirm('Esto reemplaza todo lo que hay en la app con el respaldo. ¿Continuar?')) return;
-    state = normalizar({ datos: s.datos, semanas: s.semanas, cargos: s.cargos, suscripciones: s.suscripciones, pendientes: s.pendientes, consejos: s.consejos, listaEspera: s.listaEspera, ui: s.ui, movimientos: s.movimientos, reglas: s.reglas, cierres: s.cierres });
+    state = normalizar({ datos: s.datos, semanas: s.semanas, cargos: s.cargos, suscripciones: s.suscripciones, pendientes: s.pendientes, consejos: s.consejos, listaEspera: s.listaEspera, ui: s.ui, movimientos: s.movimientos, reglas: s.reglas, cierres: s.cierres, salud: s.salud });
     setStatus('Importando…', 'busy');
     const ok = await guardar(() => store.saveAll(state));
     if (!ok) return;

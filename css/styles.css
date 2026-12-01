@@ -1,7 +1,7 @@
 :root {
   --bg: #0d1117; --panel: #161b22; --ink: #e6ebf1; --muted: #93a0ae; --line: #2a3340; --soft: #1e252e;
   --navy: #8fb3e0; --accent: #7fa8d8; --ok: #6fcf7a; --ok-bg: #16301f; --bad: #ff8a80; --bad-bg: #3a1a18; --warn: #f5c45e; --warn-bg: #3a2e12;
-  --g-sem: #4caf50; --g-mes: #4a9be0; --g-fut: #b07cd6; --g-cfg: #8a93a0;
+  --g-sem: #4caf50; --g-mes: #4a9be0; --g-fut: #b07cd6; --g-sal: #e0805a; --g-cfg: #8a93a0;
   --btn-ink: #0d1117;
   --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 6px rgba(0,0,0,.25);
   color-scheme: dark;
@@ -9,7 +9,7 @@
 :root[data-theme="light"] {
   --bg: #f4f6f9; --panel: #ffffff; --ink: #1c2430; --muted: #6a7480; --line: #e3e7ee; --soft: #eef2f7;
   --navy: #1F3A5F; --accent: #2b5d91; --ok: #2E7D32; --ok-bg: #e3f2e5; --bad: #b3261e; --bad-bg: #fbe4e2; --warn: #8a5a00; --warn-bg: #fff3d6;
-  --g-sem: #2E7D32; --g-mes: #1F6FB2; --g-fut: #7B3FA0; --g-cfg: #6b7280;
+  --g-sem: #2E7D32; --g-mes: #1F6FB2; --g-fut: #7B3FA0; --g-sal: #C2410C; --g-cfg: #6b7280;
   --btn-ink: #ffffff;
   --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
   color-scheme: light;
@@ -35,7 +35,7 @@ h1, h2, h3 { margin: 0; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; padding: 4px 8px 12px; }
 .ng { margin-bottom: 10px; } .ngt { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 10px; display: flex; align-items: center; gap: 6px; }
 .ngt::before { content: ''; width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
-.ng.g-sem { --c: var(--g-sem); } .ng.g-mes { --c: var(--g-mes); } .ng.g-fut { --c: var(--g-fut); } .ng.g-cfg { --c: var(--g-cfg); }
+.ng.g-sem { --c: var(--g-sem); } .ng.g-mes { --c: var(--g-mes); } .ng.g-fut { --c: var(--g-fut); } .ng.g-cfg { --c: var(--g-cfg); } .ng.g-sal { --c: var(--g-sal); }
 nav a { display: block; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 14px; border-left: 3px solid transparent; }
 nav a:hover { background: var(--soft); } nav a.active { background: var(--soft); border-left-color: var(--c); font-weight: 600; }
 .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; word-break: break-all; }
@@ -130,7 +130,7 @@ select.warnsel { border-color: var(--warn); background: var(--warn-bg); }
 :root[data-theme="matriz"] {
   --bg: #000000; --panel: #020c05; --ink: #33ff77; --muted: #1fa24c; --line: #0c3d1c; --soft: #04190b;
   --navy: #00ff66; --accent: #00ff66; --ok: #7dff9e; --ok-bg: #062b12; --bad: #ff5a4e; --bad-bg: #2a0806; --warn: #f2d14a; --warn-bg: #2a2306;
-  --g-sem: #00ff66; --g-mes: #33d6ff; --g-fut: #ff9df0; --g-cfg: #1fa24c;
+  --g-sem: #00ff66; --g-mes: #33d6ff; --g-fut: #ff9df0; --g-sal: #ffb347; --g-cfg: #1fa24c;
   --btn-ink: #000000;
   --radius: 6px; --shadow: 0 0 0 1px rgba(0, 255, 102, .1), 0 0 16px rgba(0, 255, 102, .05);
   color-scheme: dark;
@@ -156,3 +156,8 @@ select.warnsel { border-color: var(--warn); background: var(--warn-bg); }
 :root[data-theme="matriz"] #toast { background: #001a08; color: var(--accent); border: 1px solid var(--accent); }
 :root[data-theme="matriz"] .logo { background: #000; color: #00ff66; border-color: #00ff66; box-shadow: 0 0 10px rgba(0, 255, 102, .4); }
 :root[data-theme="matriz"] ::selection { background: var(--accent); color: #000; }
+
+/* ---------- Salud y rutina ---------- */
+body[data-grupo=sal] #top h2 { border-left: 4px solid var(--g-sal); padding-left: 10px; }
+.card.aviso { border-left: 4px solid var(--g-sal); }
+ul.lista { margin: 0; padding-left: 18px; } ul.lista li { margin: 6px 0; line-height: 1.45; }

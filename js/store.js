@@ -101,7 +101,8 @@ class FirebaseStore {
     return out;
   }
   async saveDatos(datos) { return this._w(() => this.F.setDoc(this.F.doc(this.db, `${this._base()}/meta/datos`), { datos: clean(datos), actualizado: this.F.serverTimestamp() })); }
-  async saveListas(listas) { return this._w(() => this.F.setDoc(this.F.doc(this.db, `${this._base()}/meta/listas`), clean(listasAFirestore(listas)), { merge: true })); }
+  // mergeFields: reemplaza completos los campos que se guardan (así se borran semanas o datos quitados) y deja intactos los demás.
+  async saveListas(listas) { const l = clean(listasAFirestore(listas)); return this._w(() => this.F.setDoc(this.F.doc(this.db, `${this._base()}/meta/listas`), l, { mergeFields: Object.keys(l) })); }
   async saveItem(col, item, key) { return this._w(() => this.F.setDoc(this.F.doc(this.db, `${this._base()}/${col}/${item[key]}`), clean(item))); }
   async saveItems(col, items, key) { return this._w(() => this._saveItems(col, items, key)); }
   async _saveItems(col, items, key) {

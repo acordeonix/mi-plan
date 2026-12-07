@@ -135,6 +135,8 @@ export function vistaSalud(ctx, semSal) {
     ${kpi('Llevas', H.bajado === null ? '—' : `${H.bajado >= 0 ? '−' : '+'}${Math.abs(H.bajado).toFixed(1)} kg`, H.ritmoReal !== null ? `ritmo real ${H.ritmoReal.toFixed(2)} kg/sem` : 'desde tu primer registro', H.bajado > 0 ? 'ok' : '')}
     ${kpi('Bienestar de la semana', pc(pil.total), 'promedio de los 5 pilares', pil.total === null ? '' : pil.total >= 0.8 ? 'ok' : pil.total < 0.5 ? 'bad' : '')}
   </div>
+  <div class="card ghbar"><div><b>Google Health</b> <span class="muted">${S.perfil.ghClientId ? (S.perfil.ghUltima ? `· última sincronización: ${S.perfil.ghUltima.replace('T', ' ').slice(0, 16)}` : '· listo para sincronizar') : '· falta configurar tu Client ID en <a href="#metasSalud">Metas de salud</a>'}</span></div>
+    <button class="btn primary" data-action="ghSync" ${S.perfil.ghClientId ? '' : 'disabled'}>⟳ Sincronizar pasos, ritmo y sueño</button></div>
   <div class="weeknav"><button class="btn" data-action="salPrev">◀</button><b>Semana del ${dia(semSal)}</b> <span class="muted">(${dia(addD(semSal, -6))} al ${dia(semSal)})</span>
     <button class="btn" data-action="salNext">▶</button>${semSal !== H.semHoy ? '<button class="btn ghost" data-action="salHoy">Esta semana</button>' : ''}</div>
   <div class="grid2">
@@ -144,10 +146,10 @@ export function vistaSalud(ctx, semSal) {
       ${campo('data-sal-reg', 'grasa', reg.grasa, '% de grasa (opcional)', 'Si tu báscula o reloj lo da.')}
     </div>`)}
     ${card('2 · Actividad (del celular o el reloj)', `<div class="form">
-      ${campo('data-sal-reg', 'pasos', reg.pasos, 'Pasos: promedio diario', `Meta ${num(M.pasos)}. Lo ves en Google Health.`)}
+      ${campo('data-sal-reg', 'pasos', reg.pasos, 'Pasos: promedio diario', `Meta ${num(M.pasos)}. Se llena al sincronizar con Google Health.`)}
       ${campo('data-sal-reg', 'ejercicioMin', reg.ejercicioMin, 'Minutos de ejercicio en la semana', `Meta ${M.ejercicioMin} (caminar rápido cuenta).`)}
       ${campo('data-sal-reg', 'fuerza', reg.fuerza, 'Sesiones de fuerza', `Meta ${M.fuerza} por semana.`)}
-      ${campo('data-sal-reg', 'fcReposo', reg.fcReposo, 'Ritmo cardiaco en reposo (lpm)', 'Cuando tengas reloj.')}
+      ${campo('data-sal-reg', 'fcReposo', reg.fcReposo, 'Ritmo cardiaco en reposo (lpm)', 'Lo trae tu Fitbit al sincronizar.')}
     </div>`)}
   </div>
   <div class="grid2">
@@ -230,10 +232,14 @@ export function vistaMetasSalud(ctx) {
       <tr><td>Sábado</td><td>Actividad larga (bici, cerro, parque)</td><td>Salida o actividad en familia</td></tr>
       <tr><td>Domingo</td><td>Descanso activo</td><td>Planear comidas de la semana · dormir a la misma hora</td></tr>
     </tbody></table></div>`)}
-    ${card('Reloj inteligente: qué mide y cómo conectarlo', `<ul class="lista">
-      <li><b>Hoy:</b> anota cada viernes el promedio de pasos que te da Google Health. Toma 1 minuto.</li>
-      <li><b>Con reloj, además:</b> ritmo cardiaco en reposo (si baja con las semanas, tu condición mejora), minutos activos, sueño (horas y calidad) y VO₂ máx (capacidad cardiovascular).</li>
-      <li><b>Para conectarlo después:</b> un reloj que sincronice con <b>Google Health</b> (Fitbit o Pixel Watch) es el que se puede leer desde esta app. Otras marcas funcionan con su propia app y se capturan a mano.</li>
+    ${card('Google Health (tu Fitbit Air)', `<div class="form">
+      <label class="f full"><span>Client ID de Google (OAuth, aplicación web)</span><input type="text" data-sal-perfil="ghClientId" value="${esc(P.ghClientId || '')}" placeholder="1234567890-xxxx.apps.googleusercontent.com"><small>Se crea una sola vez en Google Cloud. No es secreto.</small></label>
+      ${selector('data-sal-perfil', 'ghSemanas', P.ghSemanas || 8, 'Semanas a sincronizar', [[2, 'Últimas 2'], [4, 'Últimas 4'], [8, 'Últimas 8'], [12, 'Últimas 12']])}
+    </div>
+    <ul class="lista">
+      <li><b>Qué trae:</b> pasos (promedio diario), minutos en zona activa (cuentan como ejercicio), ritmo cardiaco en reposo y horas de sueño, resumidos por semana.</li>
+      <li><b>Qué no toca:</b> tu peso, cintura, fuerza y la rutina (comida, lectura, familia), que siguen siendo tuyos. Si ya escribiste tus minutos de ejercicio a mano, se respetan.</li>
+      <li><b>Al sincronizar</b> se abre la ventana de Google: elige la cuenta donde está tu Fitbit Air y acepta los permisos de solo lectura.</li>
     </ul>`)}
   </div>
   <p class="muted">Estos cálculos son referencias generales (IMC, cintura/estatura y la fórmula Mifflin-St Jeor). Antes de cambiar mucho tu alimentación o empezar ejercicio intenso, consúltalo con tu médico; tu seguro de gastos médicos puede cubrir un chequeo.</p>`;

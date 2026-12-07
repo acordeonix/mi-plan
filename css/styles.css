@@ -161,3 +161,4 @@ select.warnsel { border-color: var(--warn); background: var(--warn-bg); }
 body[data-grupo=sal] #top h2 { border-left: 4px solid var(--g-sal); padding-left: 10px; }
 .card.aviso { border-left: 4px solid var(--g-sal); }
 ul.lista { margin: 0; padding-left: 18px; } ul.lista li { margin: 6px 0; line-height: 1.45; }
+.card.ghbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

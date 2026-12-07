@@ -1,6 +1,7 @@
 import { calcularTodo, mIdx, mKey, CATEGORIAS, REGLAS_BASE, categorizar, catById, cierreMes, historialCierres } from './engine.js';
 import { crearStore, KEYS, mensajeAuth } from './store.js';
 import { money, money2, pct, int, mes, mesLargo, dia, esc, hoyISO, uid, getPath, setPath } from './format.js';
+import { sincronizarGoogleHealth } from './googlehealth.js';
 import { normalizarSalud, calcularSalud, vistaSalud, vistaMetasSalud, viernesDe, semanaAnt, semanaSig } from './salud.js';
 import { SECCIONES_DATOS, CAMPOS_METAS, CAMPOS_SUENOS, CAMPOS_RETIRO, CONSEJOS_BASE, datosEjemplo } from './schema.js';
 
@@ -122,6 +123,28 @@ V.inicio = () => {
   } };
 };
 // ---------- Salud y rutina ----------
+async function sincronizarSalud(btn) {
+  const S = state.salud, P = S.perfil, semanas = Number(P.ghSemanas) || 8;
+  const desde = addD(viernesDe(HOY), -7 * semanas + 1);
+  btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Sincronizando…'; setStatus('Leyendo Google Health…', 'busy');
+  try {
+    const { semanas: W, avisos, dias } = await sincronizarGoogleHealth({ clientId: P.ghClientId, desde, hoy: HOY });
+    let n = 0;
+    Object.entries(W).forEach(([f, w]) => {
+      const r = { ...(S.registros[f] || {}) };
+      if (w.pasos !== null) r.pasos = w.pasos;
+      if (w.fcReposo !== null) r.fcReposo = w.fcReposo;
+      if (w.sueno !== null) r.sueno = w.sueno;
+      if (w.ejercicioMin !== null && (r.ejercicioMin === undefined || r.ejercicioMin === null || r.ejercicioGh)) { r.ejercicioMin = w.ejercicioMin; r.ejercicioGh = true; }
+      r.gh = HOY; S.registros[f] = r; n++;
+    });
+    P.ghUltima = new Date().toISOString().slice(0, 16);
+    await guardar(() => store.saveListas({ salud: S }));
+    toast(n ? `Google Health: ${n} semanas actualizadas (${dias} días con pasos)${avisos.length ? '. Avisos: ' + avisos.join(' · ') : ''}` : `Google Health no regresó datos para estas semanas${avisos.length ? ': ' + avisos.join(' · ') : '. ¿Elegiste la cuenta donde está tu Fitbit?'}`);
+  } catch (e) { console.error(e); setStatus('Error al sincronizar', 'err'); toast('Google Health: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = txt; render(); }
+}
+
 const ctxSalud = () => ({ S: state.salud, H: calcularSalud(state.salud, HOY), kpi, card, badge, canvas, mkChart, ds, C, tablaHTML: tabla, trHTML: tr });
 V.salud = () => { if (!semSal) semSal = viernesDe(HOY); return vistaSalud(ctxSalud(), semSal); };
 V.metasSalud = () => vistaMetasSalud(ctxSalud());
@@ -616,6 +639,7 @@ async function onClick(e) {
   if (a === 'salPrev') { semSal = semanaAnt(semSal || viernesDe(HOY)); render(); return; }
   if (a === 'salNext') { semSal = semanaSig(semSal || viernesDe(HOY)); render(); return; }
   if (a === 'salHoy') { semSal = viernesDe(HOY); render(); return; }
+  if (a === 'ghSync') { sincronizarSalud(b); return; }
   if (a === 'goSal') { e.preventDefault(); semSal = b.dataset.fecha; render(); window.scrollTo(0, 0); return; }
   if (a === 'goSem') { e.preventDefault(); semSel = b.dataset.fecha; render(); window.scrollTo(0, 0); }
   if (a === 'addCargo') {

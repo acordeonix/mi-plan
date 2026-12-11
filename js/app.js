@@ -1,4 +1,4 @@
-import { calcularTodo, mIdx, mKey, CATEGORIAS, REGLAS_BASE, categorizar, catById, cierreMes, historialCierres } from './engine.js';
+import { calcularTodo, mIdx, mKey, CATEGORIAS, REGLAS_BASE, categorizar, catById, cierreMes, historialCierres, repartoReal } from './engine.js';
 import { crearStore, KEYS, mensajeAuth } from './store.js';
 import { money, money2, pct, int, mes, mesLargo, dia, esc, hoyISO, uid, getPath, setPath } from './format.js';
 import { sincronizarGoogleHealth } from './googlehealth.js';
@@ -86,6 +86,7 @@ V.inicio = () => {
     ['Deuda de tarjetas (real)', money(deudaReal), deudaReal <= 0 ? ['Libre', 'ok'] : (deudaReal <= P.X.deudaTotal ? ['Bajando', 'ok'] : ['Subió', 'bad'])],
     ['Ahorro real (último)', money(ahorroReal), ahorroReal >= P.X.metaFondo ? ['Colchón completo', 'ok'] : [`${pct(ahorroReal / P.X.metaFondo)} de la meta`, 'warn']],
     [`Balance de ${mes(B.mes)}`, money(B.balance), B.balance >= B.ideal ? ['Vas bien', 'ok'] : (B.balance >= B.minimo ? ['Justo', 'warn'] : ['No alcanza', 'bad'])],
+    ...(R.RV.ultimoMes ? [(() => { const x = R.RV.porMes[R.RV.ultimoMes], d = x.patrimonio - x.plan.patrimonio; return [`Patrimonio real (${mes(x.mes)})`, money(x.patrimonio), [`${d >= 0 ? '+' : ''}${money(d)} vs plan`, d >= 0 ? 'ok' : 'bad']]; })()] : []),
     ['Regreso a Acordeonix', mes(state.datos.acordeonix.mesRegreso), sa.listo ? ['LISTO', 'ok'] : ['AÚN NO', 'bad']],
     (() => { const HS = calcularSalud(state.salud, HOY); return ['Peso (salud)', HS.peso ? `${HS.peso.toFixed(1)} kg` : '—', HS.peso ? (HS.pesoMetaFinal && HS.peso > HS.pesoMetaFinal + 0.2 ? [`meta ${HS.pesoMetaFinal} kg`, HS.ritmoReal !== null && HS.ritmoReal > 0 ? 'ok' : 'warn'] : ['En meta', 'ok']) : ['Registra tu peso', 'neutral']]; })(),
     ['Casa meta lista en', mes(R.MT.casaLista), [state.datos.metas.usarCredito === 2 ? 'Crédito completo' : 'Crédito prudente', 'neutral']],
@@ -110,16 +111,22 @@ V.inicio = () => {
   </div>
   <div class="grid2">
     ${card('Ahorro acumulado: emergencia + reinversión', canvas('c-ahorro'))}
-    ${card('¿A dónde va tu sueldo? (Fase 1, mensual)', canvas('c-pie'))}
+    ${card(R.RV.ultimoMes ? `¿A dónde va tu sueldo? Plan (afuera) vs real de ${mes(R.RV.ultimoMes)} (adentro)` : '¿A dónde va tu sueldo? (Fase 1, mensual)', canvas('c-pie'))}
   </div>`;
   return { html, after: () => {
-    const pts = P.puntos, labs = pts.map((p) => dia(p.fecha));
-    mkChart('c-patr', { type: 'line', data: { labels: labs, datasets: [ds('Patrimonio neto', pts.map((p) => p.patrimonio), C.navy, { borderWidth: 3 }), ds('Sin Acordeonix', pts.map((p) => p.sinAcordeonix), C.light, { borderDash: [4, 4], pointRadius: 0 }), ds('Cero', pts.map(() => 0), C.red, { borderDash: [6, 4], pointRadius: 0, borderWidth: 1 })] } });
-    mkChart('c-deuda', { type: 'line', data: { labels: labs, datasets: [ds('Tarjetas', pts.map((p) => p.deuda), C.red), ds('Terreno', pts.map((p) => p.terreno), C.orange), ds('Préstamo NU', pts.map((p) => p.prestamo), C.purple), ds('Ahorro', pts.map((p) => p.ahorro), C.green)] } });
-    mkChart('c-ahorro', { type: 'bar', data: { labels: P.filas.map((r) => mes(r.mes)), datasets: [ds('Fondo de emergencia', P.filas.map((r) => r.fondoEmergencia), C.blue, { backgroundColor: C.blue }), ds('Reinversión Acordeonix', P.filas.map((r) => r.reinversion), C.red, { backgroundColor: C.red })] }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: (v) => money(v) } } } } });
+    const pts = P.puntos, labs = pts.map((p) => dia(p.fecha)), RV = R.RV;
+    // lo real: un punto por cierre de mes (el primer punto es el inicio, igual al plan)
+    const realDe = (k) => pts.map((p, i) => { if (i === 0) return RV.meses.length ? p[k] : null; const x = RV.porMes[p.fecha.slice(0, 7)]; return x ? x[k] : null; });
+    const REAL = { borderWidth: 3, pointRadius: 4, pointStyle: 'rectRot', spanGaps: true };
+    const PLAN = { borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0 };
+    mkChart('c-patr', { type: 'line', data: { labels: labs, datasets: [ds('Patrimonio plan', pts.map((p) => p.patrimonio), C.navy, PLAN), ds('Patrimonio real', realDe('patrimonio'), C.green, REAL), ds('Sin Acordeonix (plan)', pts.map((p) => p.sinAcordeonix), C.light, { borderDash: [2, 3], pointRadius: 0, borderWidth: 1 }), ds('Cero', pts.map(() => 0), C.red, { borderDash: [6, 4], pointRadius: 0, borderWidth: 1 })] } });
+    mkChart('c-deuda', { type: 'line', data: { labels: labs, datasets: [ds('Tarjetas plan', pts.map((p) => p.deuda), C.red, PLAN), ds('Tarjetas real', realDe('deuda'), C.red, REAL), ds('Terreno', pts.map((p) => p.terreno), C.orange, PLAN), ds('Préstamo NU', pts.map((p) => p.prestamo), C.purple, PLAN), ds('Ahorro plan', pts.map((p) => p.ahorro), C.green, PLAN), ds('Ahorro real', realDe('ahorro'), C.green, REAL)] } });
+    mkChart('c-ahorro', { type: 'bar', data: { labels: P.filas.map((r) => mes(r.mes)), datasets: [ds('Fondo de emergencia', P.filas.map((r) => r.fondoEmergencia), C.blue, { backgroundColor: C.blue }), ds('Reinversión Acordeonix', P.filas.map((r) => r.reinversion), C.red, { backgroundColor: C.red }), ds('Ahorro real', P.filas.map((r) => (RV.porMes[r.mes] ? RV.porMes[r.mes].ahorro : null)), C.green, { type: 'line', borderWidth: 3, pointRadius: 4, pointStyle: 'rectRot', spanGaps: true, backgroundColor: C.green, order: -1 })] }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: (v) => money(v) } } } } });
     const f = R.pres.f1, k = 52 / 12;
     const parts = [['Casa (Jazmín)', f.jazmin], ['Gasolina', f.gasolina], ['Renta', f.renta], ['Escuela', f.escuela], ['Otros', f.otros], ['Colchón', f.colchon], ['Temporada', f.estacionales], ['Autos', R.pres.autosW], ['Préstamo NU', R.pres.prestamoW], ['Suscripciones', R.pres.subsW], ['Tarjetas', Math.max(0, f.plan)]];
-    mkChart('c-pie', { type: 'doughnut', data: { labels: parts.map((p) => p[0]), datasets: [{ data: parts.map((p) => p[1] * k), borderColor: tema() === 'matriz' ? '#000' : tema() === 'dark' ? '#161b22' : '#fff', backgroundColor: tema() === 'matriz' ? ['#00FF66', '#33D6FF', '#F2D14A', '#B8FF5C', '#FF9DF0', '#7DFF9E', '#00A845', '#2BB8A0', '#FF5A4E', '#1FA24C', '#C8FFD8'] : tema() === 'dark' ? ['#4A86C5', '#7FB2F0', '#9FB7D9', '#5DB8B6', '#F5A04A', '#5CC86A', '#D4C35A', '#C08AE8', '#C77B7B', '#8A93A0', '#FF7A6E'] : ['#1F3A5F', '#3C6E9F', '#8FAADC', '#5DA5A4', '#E67E22', '#2E7D32', '#B5A642', '#7B3FA0', '#A05252', '#8A8F98', '#C0392B'] }] }, options: { plugins: { legend: { position: 'right' }, tooltip: { callbacks: { label: (c) => `${c.label}: ${money(c.parsed)}` } } } } });
+    const rr = RV.ultimoMes ? repartoReal(state.movimientos || [], RV.ultimoMes) : null;
+    const colsPie = (a) => [{ label: 'Plan', data: parts.map((p) => p[1] * k), ...a }].concat(rr ? [{ label: `Real ${mes(RV.ultimoMes)}`, data: parts.map((p) => rr[p[0]] || 0), ...a }] : []);
+    mkChart('c-pie', { type: 'doughnut', data: { labels: parts.map((p) => p[0]), datasets: colsPie({ borderColor: tema() === 'matriz' ? '#000' : tema() === 'dark' ? '#161b22' : '#fff', backgroundColor: tema() === 'matriz' ? ['#00FF66', '#33D6FF', '#F2D14A', '#B8FF5C', '#FF9DF0', '#7DFF9E', '#00A845', '#2BB8A0', '#FF5A4E', '#1FA24C', '#C8FFD8'] : tema() === 'dark' ? ['#4A86C5', '#7FB2F0', '#9FB7D9', '#5DB8B6', '#F5A04A', '#5CC86A', '#D4C35A', '#C08AE8', '#C77B7B', '#8A93A0', '#FF7A6E'] : ['#1F3A5F', '#3C6E9F', '#8FAADC', '#5DA5A4', '#E67E22', '#2E7D32', '#B5A642', '#7B3FA0', '#A05252', '#8A8F98', '#C0392B'] }) }, options: { plugins: { legend: { position: 'right' }, tooltip: { mode: 'nearest', callbacks: { label: (c) => `${c.dataset.label} · ${c.label}: ${money(c.parsed)}` } } } } });
   } };
 };
 // ---------- Salud y rutina ----------
@@ -128,7 +135,7 @@ async function sincronizarSalud(btn) {
   const desde = addD(viernesDe(HOY), -7 * semanas + 1);
   btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Sincronizando…'; setStatus('Leyendo Google Health…', 'busy');
   try {
-    const { semanas: W, avisos, dias } = await sincronizarGoogleHealth({ clientId: P.ghClientId, desde, hoy: HOY });
+    const { semanas: W, avisos, dias, pesajes } = await sincronizarGoogleHealth({ clientId: P.ghClientId, desde, hoy: HOY });
     let n = 0;
     Object.entries(W).forEach(([f, w]) => {
       const r = { ...(S.registros[f] || {}) };
@@ -136,11 +143,14 @@ async function sincronizarSalud(btn) {
       if (w.fcReposo !== null) r.fcReposo = w.fcReposo;
       if (w.sueno !== null) r.sueno = w.sueno;
       if (w.ejercicioMin !== null && (r.ejercicioMin === undefined || r.ejercicioMin === null || r.ejercicioGh)) { r.ejercicioMin = w.ejercicioMin; r.ejercicioGh = true; }
+      // báscula: no pisa un peso o % de grasa que escribiste a mano (bórralo si quieres que mande la báscula)
+      if (w.peso !== null && (r.peso === undefined || r.peso === null || r.pesoGh)) { r.peso = w.peso; r.pesoGh = true; }
+      if (w.grasa !== null && (r.grasa === undefined || r.grasa === null || r.grasaGh)) { r.grasa = w.grasa; r.grasaGh = true; }
       r.gh = HOY; S.registros[f] = r; n++;
     });
     P.ghUltima = new Date().toISOString().slice(0, 16);
     await guardar(() => store.saveListas({ salud: S }));
-    toast(n ? `Google Health: ${n} semanas actualizadas (${dias} días con pasos)${avisos.length ? '. Avisos: ' + avisos.join(' · ') : ''}` : `Google Health no regresó datos para estas semanas${avisos.length ? ': ' + avisos.join(' · ') : '. ¿Elegiste la cuenta donde está tu Fitbit?'}`);
+    toast(n ? `Google Health: ${n} semanas actualizadas (${dias} días con pasos, ${pesajes} pesajes)${avisos.length ? '. Avisos: ' + avisos.join(' · ') : ''}` : `Google Health no regresó datos para estas semanas${avisos.length ? ': ' + avisos.join(' · ') : '. ¿Elegiste la cuenta donde está tu Fitbit?'}`);
   } catch (e) { console.error(e); setStatus('Error al sincronizar', 'err'); toast('Google Health: ' + e.message); }
   finally { btn.disabled = false; btn.textContent = txt; render(); }
 }
@@ -602,7 +612,7 @@ function onChange(e) {
   }
   if (t.dataset.salReg || t.dataset.salPerfil || t.dataset.salMeta || t.dataset.salTxt) {
     const S = state.salud, txt = t.type === 'text', val = txt ? (t.value.trim() || null) : (t.value === '' ? null : (t.tagName === 'SELECT' && isNaN(Number(t.value)) ? t.value : Number(t.value)));
-    if (t.dataset.salReg) { const f = semSal || viernesDe(HOY); const r = { ...(S.registros[f] || {}) }; if (val === null) delete r[t.dataset.salReg]; else r[t.dataset.salReg] = val; if (Object.keys(r).length) S.registros[f] = r; else delete S.registros[f]; }
+    if (t.dataset.salReg) { const f = semSal || viernesDe(HOY); const r = { ...(S.registros[f] || {}) }; if (val === null) delete r[t.dataset.salReg]; else r[t.dataset.salReg] = val; delete r[t.dataset.salReg + 'Gh']; if (Object.keys(r).length) S.registros[f] = r; else delete S.registros[f]; }
     else if (t.dataset.salPerfil) S.perfil[t.dataset.salPerfil] = val;
     else if (t.dataset.salMeta) S.metas[t.dataset.salMeta] = val;
     else S.textos[t.dataset.salTxt] = val;
@@ -627,7 +637,7 @@ function onChange(e) {
   }
   if (t.id === 'movjson' && t.files[0]) {
     t.files[0].text().then((txt) => { try { const j = JSON.parse(txt); const lista = Array.isArray(j) ? j : (j.movimientos || []);
-      if (j.saldos) j.saldos.forEach((x) => { let sm = state.semanas.find((w) => w.fecha === x.fecha); if (!sm) { sm = { fecha: x.fecha }; state.semanas.push(sm); } sm.saldos = { ...(sm.saldos || {}), ...x.saldos }; store.saveItem('semanas', sm, 'fecha'); });
+      if (j.saldos) j.saldos.forEach((x) => { let sm = state.semanas.find((w) => w.fecha === x.fecha); if (!sm) { sm = { fecha: x.fecha }; state.semanas.push(sm); } if (x.saldos) sm.saldos = { ...(sm.saldos || {}), ...x.saldos }; if (x.saldoAhorro !== undefined) sm.saldoAhorro = x.saldoAhorro; store.saveItem('semanas', sm, 'fecha'); });
       agregarMovimientos(lista, j.cierres); } catch (e) { toast('JSON inválido: ' + e.message); } });
     return;
   }

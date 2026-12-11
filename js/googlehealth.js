@@ -35,7 +35,12 @@ async function pedirToken(clientId) {
   return new Promise((ok, mal) => {
     const tc = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId, scope: GH_SCOPES.join(' '),
-      callback: (r) => { if (r.error) return mal(new Error(r.error_description || r.error)); token = r.access_token; tokenVence = Date.now() + (Number(r.expires_in) || 3600) * 1000; ok(token); },
+      callback: (r) => {
+        if (r.error) return mal(new Error(r.error_description || r.error));
+        const o2 = window.google.accounts.oauth2;
+        if (o2.hasGrantedAllScopes && !o2.hasGrantedAllScopes(r, ...GH_SCOPES)) { token = null; return mal(new Error('No se marcaron los permisos. Vuelve a sincronizar y, en la ventana de Google, marca las casillas de actividad, métricas de salud y sueño (o "Seleccionar todo").')); }
+        token = r.access_token; tokenVence = Date.now() + (Number(r.expires_in) || 3600) * 1000; ok(token);
+      },
       error_callback: (e) => mal(new Error(e?.type === 'popup_closed' ? 'Se cerró la ventana de Google antes de terminar.' : (e?.message || 'No se pudo autorizar.'))),
     });
     tc.requestAccessToken({ prompt: token ? '' : 'consent' });
@@ -53,6 +58,7 @@ async function llamar(url, opts = {}) {
 }
 function explicar(status, msg) {
   if (status === 401) { token = null; return 'La autorización venció. Vuelve a sincronizar.'; }
+  if (status === 403 && /insufficient/i.test(msg)) { token = null; return 'Google no dio permiso para este dato: vuelve a sincronizar y marca todas las casillas de permisos.'; }
   if (status === 403) return /not been used|disabled|SERVICE_DISABLED/i.test(msg) ? 'La Google Health API no está habilitada en tu proyecto de Google Cloud.' : `Sin permiso para leer este dato (${msg || '403'}). Revisa que tu cuenta esté como usuario de prueba y que aceptaste los permisos.`;
   if (status === 404) return 'No hay datos de este tipo en tu cuenta.';
   return `Error ${status}${msg ? ': ' + msg : ''}`;
@@ -87,13 +93,15 @@ async function listar(tipo, filtro, maxPaginas = 12) {
 }
 
 // ---------- resumen por semana (sábado a viernes) ----------
-export function resumirSemanas({ pasos = {}, azm = {}, fc = {}, sueno = {} }) {
+export function resumirSemanas({ pasos = {}, azm = {}, fc = {}, sueno = {}, peso = {}, grasa = {} }) {
   const sem = {};
-  const add = (f, k, v) => { const w = viernesDe(f); (sem[w] = sem[w] || { pasos: [], azm: [], fc: [], sueno: [] })[k].push(v); };
+  const add = (f, k, v) => { const w = viernesDe(f); (sem[w] = sem[w] || { pasos: [], azm: [], fc: [], sueno: [], peso: [], grasa: [] })[k].push(v); };
   Object.entries(pasos).forEach(([f, v]) => add(f, 'pasos', v));
   Object.entries(azm).forEach(([f, v]) => add(f, 'azm', v));
   Object.entries(fc).forEach(([f, v]) => add(f, 'fc', v));
   Object.entries(sueno).forEach(([f, v]) => add(f, 'sueno', v));
+  Object.entries(peso).forEach(([f, v]) => v.forEach((x) => add(f, 'peso', x)));
+  Object.entries(grasa).forEach(([f, v]) => v.forEach((x) => add(f, 'grasa', x)));
   const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
   const res = {};
   Object.entries(sem).forEach(([w, d]) => {
@@ -102,6 +110,8 @@ export function resumirSemanas({ pasos = {}, azm = {}, fc = {}, sueno = {} }) {
       ejercicioMin: d.azm.length ? Math.round(d.azm.reduce((x, y) => x + y, 0)) : null,
       fcReposo: d.fc.length ? Math.round(avg(d.fc)) : null,
       sueno: d.sueno.length ? Math.round(avg(d.sueno) / 6) / 10 : null, // minutos → horas, 1 decimal
+      peso: d.peso.length ? Math.round(avg(d.peso) * 10) / 10 : null, pesajes: d.peso.length, // promedio de los pesajes de la semana
+      grasa: d.grasa.length ? Math.round(avg(d.grasa) * 10) / 10 : null,
     };
   });
   return res;
@@ -125,5 +135,9 @@ export async function sincronizarGoogleHealth({ clientId, desde, hoy }) {
     });
     return o;
   });
-  return { semanas: resumirSemanas(datos), avisos, dias: Object.keys(datos.pasos || {}).length };
+  // Báscula (VeSync → Health Connect / Google Health): peso y % de grasa
+  const fechaMuestra = (st) => isoDeCivil(st?.civilTime) || (st?.physicalTime || '').slice(0, 10);
+  await intenta('peso', async () => { const o = {}; (await listar('weight', `weight.sample_time.civil_time >= "${desde}"`)).forEach((p) => { const w = p.weight; const g = num(w?.weightGrams); const f = fechaMuestra(w?.sampleTime); if (f && g) (o[f] = o[f] || []).push(g / 1000); }); return o; });
+  await intenta('grasa', async () => { const o = {}; (await listar('body-fat', `bodyFat.sample_time.civil_time >= "${desde}"`)).forEach((p) => { const b = p.bodyFat || {}; const k = Object.keys(b).find((x) => /percent/i.test(x)) || Object.keys(b).find((x) => x !== 'sampleTime' && num(b[x]) !== null); const v = k ? num(b[k]) : null; const f = fechaMuestra(b.sampleTime); if (f && v) (o[f] = o[f] || []).push(v); }); return o; });
+  return { semanas: resumirSemanas(datos), avisos, dias: Object.keys(datos.pasos || {}).length, pesajes: Object.values(datos.peso || {}).flat().length };
 }

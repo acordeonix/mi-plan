@@ -47,6 +47,23 @@ export function categoriaICE(ice) { // índice cintura / estatura
   return ['Riesgo alto', 'bad'];
 }
 
+// % de grasa (hombres/mujeres por edad, referencia general de bioimpedancia)
+export function categoriaGrasa(g, edad, sexo) {
+  if (g === null) return ['—', 'neutral'];
+  const H = sexo !== 'M', e = edad || 35;
+  const [lo, ok, alto] = H ? (e < 40 ? [8, 20, 25] : e < 60 ? [11, 22, 28] : [13, 25, 30]) : (e < 40 ? [21, 33, 39] : e < 60 ? [23, 34, 40] : [24, 36, 42]);
+  if (g < lo) return ['Bajo', 'warn'];
+  if (g < ok) return ['Saludable', 'ok'];
+  if (g < alto) return ['Alto', 'warn'];
+  return ['Muy alto', 'bad'];
+}
+export function categoriaVisceral(v) {
+  if (v === null) return ['—', 'neutral'];
+  if (v <= 9) return ['Saludable', 'ok'];
+  if (v <= 14) return ['Alto', 'warn'];
+  return ['Muy alto', 'bad'];
+}
+
 // Pilares: cada uno da 0–1 contra su meta semanal (sin pasarse de 1).
 export const PILARES = [
   { id: 'alimentacion', t: 'Alimentación' }, { id: 'ejercicio', t: 'Ejercicio' }, { id: 'lectura', t: 'Lectura' },
@@ -99,9 +116,19 @@ export function calcularSalud(S, hoyISO) {
   const kcalMeta = gasto && faltan ? Math.max(piso, Math.round((gasto - ritmo * 7700 / 7) / 50) * 50) : (gasto ? Math.round(gasto / 50) * 50 : null);
   const semHoy = viernesDe(hoyISO);
   const ultPil = [...filas].reverse().find((r) => r.pil.total !== null);
+  const ultDe = (k) => { const r = [...filas].reverse().find((x) => n(x[k]) !== null); return r ? n(r[k]) : null; };
+  const primeroDe = (k) => { const r = filas.find((x) => n(x[k]) !== null); return r ? n(r[k]) : null; };
+  const grasa = ultDe('grasa'), visceral = ultDe('visceral'), musculo = ultDe('musculo');
+  // masa grasa en kg: la semana más reciente que tenga peso y % de grasa juntos, contra la primera
+  const conAmbos = filas.filter((r) => n(r.peso) !== null && n(r.grasa) !== null);
+  const kgGrasa = (r) => (r ? n(r.peso) * n(r.grasa) / 100 : null);
+  const grasaKg = kgGrasa(conAmbos[conAmbos.length - 1]), grasaKg0 = kgGrasa(conAmbos[0]);
+  const musculo0 = primeroDe('musculo');
   return { est, filas, conPeso, ult, primero, peso, imc, catIMC: categoriaIMC(imc), sanoMin, sanoMax, cintura, ice, catICE: categoriaICE(ice),
     pesoMetaFinal, primeraMeta, ritmo, faltan, semanasMeta, fechaMeta, ritmoReal, tmb, gasto, kcalMeta, semHoy,
-    bajado: primero && ult ? n(primero.peso) - n(ult.peso) : null, ultPil };
+    bajado: primero && ult ? n(primero.peso) - n(ult.peso) : null, ultPil,
+    grasa, catGrasa: categoriaGrasa(grasa, n(P.edad), P.sexo), visceral, catVisc: categoriaVisceral(visceral), musculo,
+    grasaKg, cambioGrasaKg: conAmbos.length >= 2 ? grasaKg - grasaKg0 : null, cambioMusculo: musculo !== null && musculo0 !== null ? musculo - musculo0 : null };
 }
 
 // ---------- vistas ----------
@@ -143,7 +170,9 @@ export function vistaSalud(ctx, semSal) {
     ${card('1 · Cuerpo (una vez por semana, en ayunas)', `<div class="form">
       ${campo('data-sal-reg', 'peso', reg.peso, 'Peso (kg)', 'Misma báscula, misma hora: en la mañana, antes de desayunar.')}
       ${campo('data-sal-reg', 'cintura', reg.cintura, 'Cintura (cm)', 'A la altura del ombligo. Cada 2–4 semanas basta.')}
-      ${campo('data-sal-reg', 'grasa', reg.grasa, '% de grasa (opcional)', 'Si tu báscula o reloj lo da.')}
+      ${campo('data-sal-reg', 'grasa', reg.grasa, '% de grasa corporal', 'Lo trae tu báscula al sincronizar, o cópialo de VeSync.')}
+      ${campo('data-sal-reg', 'musculo', reg.musculo, 'Masa muscular (kg)', 'De VeSync ("Muscle Mass"). Debe mantenerse mientras bajas.')}
+      ${campo('data-sal-reg', 'visceral', reg.visceral, 'Grasa visceral (índice)', 'De VeSync ("Visceral Fat"). Saludable: 9 o menos.', 'number', '1')}
     </div>`)}
     ${card('2 · Actividad (del celular o el reloj)', `<div class="form">
       ${campo('data-sal-reg', 'pasos', reg.pasos, 'Pasos: promedio diario', `Meta ${num(M.pasos)}. Se llena al sincronizar con Google Health.`)}
@@ -166,8 +195,8 @@ export function vistaSalud(ctx, semSal) {
     ${card('Peso: real vs meta', canvas('c-peso', 280))}
     ${card('Bienestar semana a semana', canvas('c-bien', 280))}
   </div>
-  ${card('Historial', ultimas.length ? tablaHTML(['Semana', 'Peso', 'IMC', 'Cintura', 'Pasos/día', 'Ejercicio', 'Sueño', 'Bienestar'],
-    ultimas.map((r) => trHTML([`<a href="#salud" data-action="goSal" data-fecha="${r.fecha}">${dia(r.fecha)}</a>`, kg(n(r.peso)), n(r.peso) && H.est ? (n(r.peso) / (H.est * H.est)).toFixed(1) : '—',
+  ${card('Historial', ultimas.length ? tablaHTML(['Semana', 'Peso', 'IMC', '% grasa', 'Cintura', 'Pasos/día', 'Ejercicio', 'Sueño', 'Bienestar'],
+    ultimas.map((r) => trHTML([`<a href="#salud" data-action="goSal" data-fecha="${r.fecha}">${dia(r.fecha)}</a>`, kg(n(r.peso)), n(r.peso) && H.est ? (n(r.peso) / (H.est * H.est)).toFixed(1) : '—', n(r.grasa) !== null ? `${num(r.grasa, 1)}%` : '—',
       n(r.cintura) ? `${num(r.cintura, 1)} cm` : '—', num(n(r.pasos)), n(r.ejercicioMin) !== null ? `${num(r.ejercicioMin)} min` : '—', n(r.sueno) !== null ? `${num(r.sueno, 1)} h` : '—', pc(r.pil.total)]))) : '<p class="muted">Todavía no hay semanas registradas. Empieza con tu peso de esta semana.</p>')}`;
   return { html, after: () => {
     mkChart('c-pilares', { type: 'radar', data: { labels: PILARES.map((p) => p.t), datasets: [ds('Esta semana', PILARES.map((p) => (pil[p.id] === null ? 0 : Math.round(pil[p.id] * 100))), C.green, { pointRadius: 3 })] },
@@ -199,6 +228,9 @@ export function vistaMetasSalud(ctx) {
     ${kpi('Cintura / estatura', H.ice ? H.ice.toFixed(2) : '—', H.catICE[0] + (H.ice ? ' (meta < 0.50)' : ''), H.catICE[1] === 'bad' ? 'bad' : H.catICE[1] === 'ok' ? 'ok' : '')}
     ${kpi('Primera meta (−5%)', kg(H.primeraMeta), H.primeraMeta ? 'el primer 5% ya mejora presión, azúcar y energía' : 'aplica si tu IMC es 25 o más')}
     ${kpi('Meta final', kg(H.pesoMetaFinal, 0), H.fechaMeta ? `≈ ${mesCorto(H.fechaMeta)} (${H.semanasMeta} semanas)` : '—')}
+    ${kpi('% de grasa', H.grasa !== null ? `${H.grasa.toFixed(1)}%` : '—', H.grasa !== null ? H.catGrasa[0] + (H.grasaKg ? ` · ${H.grasaKg.toFixed(1)} kg de grasa` : '') : 'de tu báscula', H.catGrasa[1] === 'bad' ? 'bad' : H.catGrasa[1] === 'ok' ? 'ok' : '')}
+    ${kpi('Grasa visceral', H.visceral !== null ? num(H.visceral) : '—', H.visceral !== null ? H.catVisc[0] + ' (meta 9 o menos)' : 'la que rodea tus órganos', H.catVisc[1] === 'bad' ? 'bad' : H.catVisc[1] === 'ok' ? 'ok' : '')}
+    ${kpi('Músculo', H.musculo !== null ? `${H.musculo.toFixed(1)} kg` : '—', H.cambioMusculo !== null ? `${H.cambioMusculo >= 0 ? '+' : '−'}${Math.abs(H.cambioMusculo).toFixed(1)} kg desde el inicio` : 'que no baje al bajar de peso', H.cambioMusculo !== null && H.cambioMusculo < -1 ? 'bad' : '')}
     ${kpi('Energía de referencia', H.kcalMeta ? `${num(H.kcalMeta)} kcal/día` : '—', H.gasto ? `gastas ≈ ${num(Math.round(H.gasto / 50) * 50)} kcal/día` : 'necesita peso, estatura y edad')}
   </div>
   <div class="grid2">

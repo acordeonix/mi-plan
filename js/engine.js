@@ -514,9 +514,10 @@ export function calcularTodo(state, hoyISO) {
   const SEM = semanasCalc(D, P, pres, semanas, cargos);
   const TJ = tarjetasResumen(D, SEM, cargos, hoyISO);
   const SG = seguimiento(D, P, SEM);
+  const RV = realVsPlan(state, P, SEM, hoyISO);
   const hoyMes = hoyISO.slice(0, 7);
   const SIM = simulador(D, P, pres, SR.mensual, { ...(D.simulador || {}), mes: (D.simulador && D.simulador.mes) || hoyMes }, (state.ui && state.ui.mesBalance) || hoyMes, (state.ui && state.ui.escenarioBalance) || {});
-  return { SR, P, pres, MT, SU, RT, ES, SEM, TJ, SG, SIM };
+  return { SR, P, pres, MT, SU, RT, ES, SEM, TJ, SG, SIM, RV };
 }
 
 // ---------- Cierre del mes: movimientos reales de estados de cuenta ----------
@@ -630,4 +631,65 @@ export function cierreMes(D, P, movs, mesKey, subsMensual) {
 export function historialCierres(D, P, movs, subsMensual) {
   const meses = [...new Set(movs.filter((m) => m.fecha).map((m) => m.fecha.slice(0, 7)))].sort();
   return meses.map((k) => { const c = cierreMes(D, P, movs, k, subsMensual); return { mes: k, ingresos: c.ingresos, gastos: c.gastos, balance: c.balance, pct: c.ingresos ? c.balance / c.ingresos : null, comisiones: c.filas.find((f) => f.id === 'comisiones').real, n: c.movimientos.length }; });
+}
+
+// ---------- Real vs plan (para las gráficas de Inicio) ----------
+// Lo real sale de: saldos de tarjetas capturados (último dato de cada tarjeta al cierre de mes) y movimientos importados.
+// Ahorro real = último saldo de ahorro capturado (o colchón inicial) + traspasos netos a ahorro (6097, Cetes, Mercado Pago) + lo que entra/sale directo de cuentas de ahorro.
+export const CUENTAS_AHORRO = ['Cuenta Mercado Pago'];
+export function realVsPlan(state, P, semFilas, hoyISO) {
+  const D = state.datos, X = P.X, movs = (state.movimientos || []).filter((m) => m.fecha);
+  const semanas = (state.semanas || []).filter((s) => s.fecha);
+  const ultMov = movs.reduce((a, m) => (m.fecha > a ? m.fecha : a), '');
+  const ultSaldo = semanas.filter((s) => s.saldos && Object.values(s.saldos).some((v) => v !== null && v !== '')).reduce((a, s) => (s.fecha > a ? s.fecha : a), '');
+  const ultimo = [ultMov, ultSaldo].sort().pop();
+  if (!ultimo) return { meses: [], porMes: {}, ultimoMes: null };
+  const limiteMes = [ultimo.slice(0, 7), hoyISO.slice(0, 7)].sort()[0];
+  const netoAhorro = (hasta, desde = '') => movs.filter((m) => m.fecha <= hasta && m.fecha > desde).reduce((t, m) => {
+    const v = Math.abs(Number(m.monto) || 0), sg = m.tipoMov === 'abono' ? 1 : -1;
+    if (CUENTAS_AHORRO.includes(m.cuenta) && m.categoria !== 'ahorro') return t + sg * v;   // entra/sale directo del ahorro
+    if (!CUENTAS_AHORRO.includes(m.cuenta) && m.categoria === 'ahorro') return t - sg * v;   // traspaso desde nómina
+    return t;
+  }, 0);
+  const deudaAl = (hasta) => D.deudas.reduce((t, d) => {
+    const corto = d.nombre.replace('Tarjeta ', '');
+    let v = Number(d.saldo) || 0;
+    semanas.filter((s) => s.fecha <= hasta && s.saldos && s.saldos[corto] !== undefined && s.saldos[corto] !== null && s.saldos[corto] !== '')
+      .sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((s) => { v = Number(s.saldos[corto]); });
+    return t + v;
+  }, 0);
+  // ancla: el último saldo de ahorro capturado a mano (Semana › Saldo de tu ahorro); hacia atrás y adelante se mueve con los movimientos
+  const anclas = semanas.filter((s) => (s.saldoAhorro ?? null) !== null && s.saldoAhorro !== '' && !isNaN(Number(s.saldoAhorro))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const ahorroAl = (fin) => {
+    const prev = [...anclas].reverse().find((a) => a.fecha <= fin);
+    if (prev) return Number(prev.saldoAhorro) + netoAhorro(fin, prev.fecha);
+    const sig = anclas.find((a) => a.fecha > fin);
+    if (sig) return Number(sig.saldoAhorro) - netoAhorro(sig.fecha, fin);
+    return X.colchonInicial + netoAhorro(fin);
+  };
+  const porMes = {};
+  P.filas.filter((r) => r.mes <= limiteMes).forEach((r) => {
+    const fin = monthEnd(r.idx);
+    const ahorro = ahorroAl(fin);
+    const deuda = deudaAl(fin);
+    porMes[r.mes] = { mes: r.mes, fin, ahorro, deuda, terreno: r.terrenoSaldo, prestamo: r.prestamoSaldo,
+      patrimonio: ahorro + X.terrenoValor - deuda - r.terrenoSaldo - r.prestamoSaldo,
+      plan: { ahorro: r.ahorroAcum, deuda: r.deudaCierre, patrimonio: r.patrimonio } };
+  });
+  const meses = Object.keys(porMes).sort();
+  return { meses, porMes, ultimoMes: meses[meses.length - 1] || null };
+}
+
+// Reparto real del dinero en un mes, con las mismas rebanadas que el plan de "¿A dónde va tu sueldo?"
+export function repartoReal(movs, mesKey) {
+  const ms = movs.filter((m) => m.fecha && m.fecha.slice(0, 7) === mesKey);
+  const neto = (cat) => ms.filter((m) => m.categoria === cat && !CUENTAS_AHORRO.includes(m.cuenta)).reduce((t, m) => t + (m.tipoMov === 'abono' ? -1 : 1) * Math.abs(Number(m.monto) || 0), 0);
+  const comprasTarjeta = ms.filter((m) => (m.cuenta || '').startsWith('Tarjeta') && m.tipoMov !== 'abono' && catById(m.categoria).tipo === 'gasto').reduce((t, m) => t + Math.abs(Number(m.monto) || 0), 0);
+  const pos = (x) => Math.max(0, x);
+  return {
+    'Casa (Jazmín)': pos(neto('casa')), Gasolina: pos(neto('gasolina')), Renta: pos(neto('renta')), Escuela: pos(neto('escuela')),
+    Otros: pos(['otros', 'comida', 'compras', 'sinCategoria', 'salud', 'comisiones', 'terreno', 'acordeonix'].reduce((t, c) => t + neto(c), 0)),
+    'Colchón': pos(neto('ahorro')), Temporada: pos(neto('temporada') + neto('vacaciones')), Autos: pos(neto('autos')),
+    'Préstamo NU': pos(neto('prestamo')), Suscripciones: pos(neto('suscripciones')), Tarjetas: pos(neto('pagoTarjeta') - comprasTarjeta),
+  };
 }
